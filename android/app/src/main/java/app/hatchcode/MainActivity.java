@@ -2,17 +2,25 @@ package app.hatchcode;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Base64;
+import android.view.DisplayCutout;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -35,12 +43,20 @@ import com.google.mlkit.vision.common.InputImage;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /** Shows the game from the web folder, and lends it the camera and a barcode reader. */
 public class MainActivity extends Activity {
     // Reserved by Google for local files. A real https origin is needed for the camera and for saving pets.
     private static final String HOST = "appassets.androidplatform.net";
 
+    private static final String RELEASES = "https://github.com/J9B1/hatchcode/releases/download/";
+    private static final String INSTALL_STATUS = "app.hatchcode.INSTALL_STATUS";
+
+    private volatile String hole = "0,0,0,0";
     private FrameLayout frame;
     private WebView web;
     private PermissionRequest waiting;
@@ -77,6 +93,7 @@ public class MainActivity extends Activity {
         frame.addView(web);
         // Shrinks above the keyboard; the page itself keeps clear of the camera hole.
         frame.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= 28) findHole(insets.getDisplayCutout());
             if (Build.VERSION.SDK_INT >= 30) {
                 Insets in = insets.getInsets(WindowInsets.Type.ime());
                 view.setPadding(in.left, in.top, in.right, in.bottom);
@@ -85,6 +102,9 @@ public class MainActivity extends Activity {
             }
             return insets;
         });
+        IntentFilter status = new IntentFilter(INSTALL_STATUS);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(installStatus, status, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(installStatus, status, "app.hatchcode.INTERNAL", null); // only this app can hold it
         setContentView(frame);
         look("#c9d1b4");
         if (Build.VERSION.SDK_INT >= 33) {
@@ -92,6 +112,92 @@ public class MainActivity extends Activity {
         }
         web.loadUrl("https://" + HOST + "/index.html");
     }
+
+    /** Remembers where the biggest camera cutout is, so the page can lay itself out around a cover screen's cameras. */
+    private void findHole(DisplayCutout cutout) {
+        Rect biggest = new Rect();
+        if (cutout != null) {
+            for (Rect one : cutout.getBoundingRects()) {
+                if (one.width() * one.height() > biggest.width() * biggest.height()) biggest = one;
+            }
+        }
+        hole = biggest.left + "," + biggest.top + "," + biggest.right + "," + biggest.bottom;
+        web.evaluateJavascript("window.hole && hole()", null);
+    }
+
+    @JavascriptInterface
+    public String hole() {
+        return hole;
+    }
+
+    @JavascriptInterface
+    public String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException impossible) {
+            return "";
+        }
+    }
+
+    /** Downloads a release and hands it to Android, which checks it has the same signature and asks the user. */
+    @JavascriptInterface
+    public void update(String url) {
+        if (!url.startsWith(RELEASES)) return;
+        new Thread(() -> {
+            PackageInstaller installer = getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(getPackageName());
+            int id = -1;
+            try {
+                HttpURLConnection link = (HttpURLConnection) new URL(url).openConnection();
+                link.setConnectTimeout(15000);
+                link.setReadTimeout(15000);
+                if (link.getResponseCode() != 200) throw new IOException("HTTP " + link.getResponseCode());
+                long size = link.getContentLengthLong(), got = 0;
+                id = installer.createSession(params);
+                try (PackageInstaller.Session session = installer.openSession(id)) {
+                    try (InputStream in = link.getInputStream(); OutputStream out = session.openWrite("update", 0, size)) {
+                        byte[] part = new byte[65536];
+                        int shown = 0;
+                        for (int n; (n = in.read(part)) > 0; ) {
+                            out.write(part, 0, n);
+                            got += n;
+                            int percent = size > 0 ? (int) (got * 99 / size) : 0;
+                            if (percent >= shown + 5) report(shown = percent, "");
+                        }
+                        if (size > 0 && got != size) throw new IOException("Download cut short");
+                        session.fsync(out);
+                    }
+                    int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                    Intent done = new Intent(INSTALL_STATUS).setPackage(getPackageName());
+                    session.commit(PendingIntent.getBroadcast(this, 0, done, flags).getIntentSender());
+                }
+                report(100, "");
+            } catch (IOException | RuntimeException failed) {
+                if (id != -1) {
+                    try { installer.abandonSession(id); } catch (RuntimeException alreadyGone) { /* nothing to tidy */ }
+                }
+                report(0, "The download didn't finish. Check your connection and try again.");
+            }
+        }).start();
+    }
+
+    private void report(int percent, String problem) {
+        runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript("updating(" + percent + "," + JSONObject.quote(problem) + ")", null); });
+    }
+
+    private final BroadcastReceiver installStatus = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) startActivity(confirm);
+            } else if (status != PackageInstaller.STATUS_SUCCESS) {
+                report(0, status == PackageInstaller.STATUS_FAILURE_ABORTED ? "Update cancelled." : "Android couldn't install the update.");
+            }
+        }
+    };
 
     /** Back closes an open page or the camera first, then leaves the app. */
     private void back() {
@@ -189,6 +295,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        unregisterReceiver(installStatus);
         web.destroy();
         scanner.close();
         super.onDestroy();

@@ -9,10 +9,13 @@ A pocket pet that hatches from barcodes. Scan anything in the cupboard and see w
 - Feed them, play with them, clean up after them, and give them medicine when they're ill.
 - Every body part has a rarity, and together they rate the pet from one to five stars.
 - One pet is active at a time. The rest hibernate, fully paused.
+- On a flip phone, fold it to look after your active pet on the cover screen.
 
 ## Install
 
 Download the APK from [Releases](../../releases/latest) on an Android phone (Android 8 or newer) and open it. Android will ask you to allow installs from your browser.
+
+From version 0.8 the app checks this page for a new version when it opens, and offers to install it.
 
 The camera is only used to read barcodes, which happens on the phone. Pets are saved on the phone too.
 
