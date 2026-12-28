@@ -1,0 +1,23 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace = 'app.hatchcode'
+    compileSdk = 37
+    defaultConfig {
+        applicationId = 'app.hatchcode'
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 7 // raise by one for each release
+        versionName = '0.7'
+    }
+    // shortcut: signed with this PC's debug key so installed copies can update, make a real key before the Play Store
+    buildTypes { release { signingConfig = signingConfigs.debug } }
+    // The game itself lives in ../web, shared with the PC version.
+    sourceSets { main { assets.srcDirs = ['../../web'] } }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies { implementation 'com.google.mlkit:barcode-scanning:17.3.0' }

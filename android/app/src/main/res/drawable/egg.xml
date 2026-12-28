@@ -1,0 +1,9 @@
+<!-- An egg made of barcode stripes, with the red scan line. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group>
+        <clip-path android:pathData="M54,25 C67,25 76,47 76,60 C76,74 66,83 54,83 C42,83 32,74 32,60 C32,47 41,25 54,25 Z" />
+        <path android:fillColor="#111111" android:pathData="M32,20h4v70h-4z M38,20h2v70h-2z M42,20h6v70h-6z M50,20h2v70h-2z M54,20h4v70h-4z M60,20h2v70h-2z M64,20h5v70h-5z M71,20h2v70h-2z M74,20h3v70h-3z" />
+    </group>
+    <path android:fillColor="#D4122E" android:pathData="M27,57h54v4h-54z" />
+</vector>

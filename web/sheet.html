@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hatchcode sprite sheet</title>
+<meta name="claude:search" content="A pixel-art creature generator that turns a product barcode into a virtual pet. Type a barcode to see its egg, baby, kid, teen and adult, browse every ear, eye, muzzle, tail and marking on a sprite sheet, and roll a crowd of random creatures. Bright yellow and plum, in the spirit of Tamagotchi and Skannerz.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Pixelify+Sans:wght@600&display=swap">
+<style>
+:root{color-scheme:light dark;--field:light-dark(#ffcf3d,#35204f);--ground:light-dark(#f2a93b,#4b2f6b);--bg:light-dark(#fff,#1d1230);--ink:light-dark(#2a1740,#fbeeda);--soft:light-dark(#fff1c4,#2c1c45);--hot:light-dark(#c92f55,#ff8fa6);--onhot:light-dark(#fff,#2a1740)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Pixelify Sans","Atkinson Hyperlegible",monospace;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:32px}h3{font-size:22px}
+p{margin:0;max-width:68ch}
+.band{padding:clamp(24px,4vw,52px) max(16px,calc(50vw - 600px))}
+.top{background:var(--field)}
+.head{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between;align-items:end}
+form{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+label{display:grid;gap:4px;font-weight:700}
+input,button{font:inherit;min-height:44px;border-radius:0;border:3px solid var(--ink)}
+input{width:12.5em;padding:0 10px;background:var(--bg);color:var(--ink)}
+button{padding:0 16px;font-weight:700;cursor:pointer;background:var(--bg);color:var(--ink)}
+button.go{background:var(--hot);color:var(--onhot)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+#msg{min-height:1.5em;margin-top:10px}
+canvas{display:block;width:100%;image-rendering:pixelated}
+#life{display:grid;grid-template-columns:repeat(5,1fr);margin-top:8px;text-align:center;font-weight:700}
+.top{padding-bottom:0}
+#life div{position:relative}#life span{display:block;padding:10px 0 18px}
+#life{background:linear-gradient(var(--ground),var(--ground)) bottom/100% 72px no-repeat;box-shadow:-50vw 0 0 0 transparent}
+@media(max-width:620px){#life{grid-template-columns:repeat(6,1fr);background:none}#life div{grid-column:span 2}#life div:nth-child(n+4){grid-column:span 3}#life div:nth-child(n+4) canvas{width:80%;margin:auto}}
+.row{margin-top:28px}
+.set{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:12px;margin-top:10px}
+.set figure{margin:0;background:var(--soft)}
+figcaption{padding:0 8px 8px;text-align:center;font-size:15px}
+#crowd{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:4px;margin-top:16px}
+#crowd button{border:3px solid transparent;background:none;padding:0}
+#crowd button:hover{border-color:var(--ink)}
+.crowd{background:var(--field)}
+</style>
+</head>
+<body>
+<section class="band top">
+  <div class="head">
+    <h1>Hatchcode</h1>
+    <form id="form">
+      <label for="code">Barcode number<input id="code" inputmode="numeric" autocomplete="off" value="5000112637922"></label>
+      <button class="go">Hatch</button>
+      <button type="button" id="roll">Random</button>
+    </form>
+  </div>
+  <p id="msg" role="status"></p>
+  <div id="life"></div>
+</section>
+
+<section class="band">
+  <h2>Every part</h2>
+  <p>Each one is shown on the same plain adult, so only the named part changes.</p>
+  <div id="parts"></div>
+</section>
+
+<section class="band crowd">
+  <div class="head">
+    <h2>A shelf of random barcodes</h2>
+    <button type="button" id="more">New shelf</button>
+  </div>
+  <p>Pick one to see it grow up at the top.</p>
+  <div id="crowd"></div>
+</section>
+
+<script src="creature.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const paint = (canvas, genes, stage, frame) => {
+    canvas.width = canvas.height = SIZE;
+    canvas.getContext('2d').putImageData(new ImageData(draw(genes, stage, frame).data, SIZE), 0, 0);
+    return canvas;
+  };
+  const sprite = (genes, stage = 'Adult') => paint(document.createElement('canvas'), genes, stage, 0);
+  const el = (tag, ...kids) => { const e = document.createElement(tag); e.append(...kids); return e; };
+  const randomCode = () => {
+    const body = Array.from({ length: 12 }, () => Math.floor(Math.random() * 10)).join('');
+    return body + checkDigit(body);
+  };
+
+  let genes;
+  const life = STAGES.map(stage => {
+    const canvas = document.createElement('canvas');
+    $('life').append(el('div', canvas, el('span', stage)));
+    return { stage, canvas };
+  });
+  const show = frame => life.forEach(({ stage, canvas }, i) => paint(canvas, genes, stage, (frame + i) % 2));
+
+  function hatch(text) {
+    const code = normalise(text);
+    if (!code) { $('msg').textContent = "That isn't a valid barcode. Type all 8, 12 or 13 digits printed under the bars."; return; }
+    genes = genesFor(code);
+    const twist = genes.twist ? `, with a twist: ${PARTS[genes.twist][genes[genes.twist]].toLowerCase()} ${genes.twist}` : '';
+    $('msg').textContent = `${PALETTES[genes.palette][0]} ${genes.animal.toLowerCase()}${twist}`;
+    try { localStorage.setItem('code', code); } catch {}
+    show(0);
+  }
+
+  $('form').addEventListener('submit', e => { e.preventDefault(); hatch($('code').value); });
+  const load = code => { $('code').value = code; hatch(code); };
+  $('roll').addEventListener('click', () => load(randomCode()));
+
+  const plain = { ...ANIMALS.Bear, body: 0, eyes: 0, marking: 0, palette: 0, headWidth: .5, bodyWidth: .5, earLength: .5, eyeGap: .5, tailSize: .5, seed: .5 };
+  const row = (title, names, slot) => $('parts').append(Object.assign(el('div', el('h3', title),
+    Object.assign(el('div', ...names.map((name, i) => el('figure', sprite({ ...plain, [slot]: i }), el('figcaption', name, el('br'), TIER_NAMES[TIERS[slot][i]])))), { className: 'set' })), { className: 'row' }));
+  for (const [slot, title] of Object.entries({ body: 'Bodies', ears: 'Ears', eyes: 'Eyes', muzzle: 'Muzzles', tail: 'Tails', marking: 'Markings' })) row(title, PARTS[slot], slot);
+  row('Colours', PALETTES.map(p => p[0]), 'palette');
+
+  const stock = () => $('crowd').replaceChildren(...Array.from({ length: 32 }, () => {
+    const code = randomCode(), b = el('button', sprite(genesFor(code)));
+    b.type = 'button';
+    b.ariaLabel = `Grow barcode ${code}`;
+    b.addEventListener('click', () => { load(code); scrollTo({ top: 0 }); });
+    return b;
+  }));
+  $('more').addEventListener('click', stock);
+  stock();
+
+  let saved;
+  try { saved = localStorage.getItem('code'); } catch {}
+  load(normalise(saved || '') || $('code').value);
+
+  let frame = 0;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => show(frame ^= 1), 550);
+}
+</script>
+</body>
+</html>

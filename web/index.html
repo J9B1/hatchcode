@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hatchcode</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+/* The screen colours (--paper, --ink...) are set by the THEMES table in the script. */
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:500 16px/1.4 ui-monospace,"Roboto Mono","Cascadia Mono",Consolas,monospace;overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none}
+main{height:100%;max-width:460px;margin:auto;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;
+  padding:max(16px,calc(env(safe-area-inset-top) + 8px)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+button:disabled{cursor:default}
+:focus-visible{outline:3px solid var(--laser);outline-offset:3px}
+h1{font-size:20px;line-height:1.2;margin:0}
+header,#sub{position:relative;z-index:1}
+header{display:flex;align-items:center}h1{flex:1;overflow-wrap:anywhere}
+.tool{flex:none;width:44px;height:44px;display:grid;place-items:center}.tool svg{width:28px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#sub{padding-bottom:12px}
+.tool{position:relative}#count{position:absolute;right:0;top:2px;min-width:18px;border-radius:9px;background:var(--laser);color:var(--onlaser);font-size:13px;line-height:18px}#count:empty{display:none}
+#status{margin:0}
+canvas{image-rendering:pixelated;display:block}
+/* An LCD: a printed card at the back, pixels floating above it with their shadow, then sunken glass. */
+#pet,#glass{grid-area:1/1/4/2;border-radius:14px;overflow:hidden;position:relative;margin-bottom:12px}
+#pet{touch-action:none}
+/* A game takes over the screen, and Scan becomes Stop. */
+.playing :is(.tool,#bars){visibility:hidden}
+#pet canvas{position:absolute;bottom:0;left:0}
+#print{width:100%;height:100%;image-rendering:auto}
+#shadow{opacity:.3;translate:4px 5px}
+#glass{pointer-events:none;z-index:2;
+  box-shadow:inset 0 0 0 2px #0005,inset 5px 7px 14px #0007,inset -2px -3px 8px #0003,0 1px 0 #fff5;
+  background:linear-gradient(115deg,#fff0 30%,#fff3 38%,#fff1 47%,#fff0 48%,#fff0 56%,#fff2 60%,#fff0 66%),
+    linear-gradient(#0000000d 1px,#0000 1px) 0 100%/var(--px) var(--px),linear-gradient(90deg,#0000000d 1px,#0000 1px) 0 100%/var(--px) var(--px)}
+.night #glass{box-shadow:inset 0 0 0 2px #000,inset 5px 7px 14px #000c,0 1px 0 #fff2}
+/* Before the first scan there is nothing to look after. */
+.empty #bars,.empty #openstats,.empty #openden{display:none}
+:is(.empty,.scanning) :is(#pet,#glass){grid-row-end:5}
+header,#sub{padding:6px 6px 0 16px}#sub{padding:0 16px 12px}
+
+main>:not(#pet,#glass,#cam){grid-column:1}header{grid-row:1}#sub{grid-row:2}#bars{grid-row:4}#scan{grid-row:5}
+#bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;padding-bottom:14px}
+#bars button{display:grid;place-items:center;min-height:48px}
+.tile{width:min(58px,100%);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:var(--shade1);color:var(--ink)}
+.tile svg{width:62%;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.tile .solid{fill:currentColor}
+@media(max-height:430px) and (max-width:700px){header{flex-wrap:wrap;padding-left:12px}h1{flex-basis:100%;font-size:16px}.tool{width:38px;height:36px}#sub{padding:0 12px;font-size:13px}}
+@media(max-height:560px){.tile{width:min(46px,100%)}}
+#bars .low .tile{background:var(--laser);color:var(--onlaser)}
+#bars button:active .tile{translate:0 3px;scale:.92;background:var(--shade2)}
+#bars [aria-disabled=true] .tile{opacity:.5}
+.scan{width:100%;min-height:56px;border-radius:28px;background:var(--shade2);color:var(--ink);font-weight:700;font-size:18px}
+.scan:active{translate:0 3px}
+dialog{width:min(420px,100vw - 32px);border:3px solid var(--ink);border-radius:18px;background:var(--paper);color:var(--ink);padding:20px;max-height:calc(100% - 32px - 2*env(safe-area-inset-top));overflow-y:auto}
+dialog::backdrop{background:#000a}
+dialog form,.page{display:grid;gap:12px}
+.page h2{margin:0;font-size:20px;overflow-wrap:anywhere}.page .hero{width:120px;justify-self:center;image-rendering:pixelated}
+#rest{display:grid;gap:14px}
+.sleeper{display:grid;grid-template-columns:60px minmax(0,1fr);gap:4px 12px;align-items:center}
+.sleeper canvas{width:60px;image-rendering:pixelated;grid-row:1/4}.sleeper b{overflow-wrap:anywhere}
+.sleeper div{display:flex;gap:8px}.sleeper button{min-height:44px;padding:0 12px;border:3px solid var(--ink)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0}dt{opacity:.8}dd{margin:0;text-align:right}
+dd canvas{height:18px;image-rendering:pixelated;margin:3px 0 0 auto}
+summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}summary::before{content:'+';width:1.2em}[open]>summary::before{content:'-'}
+.sleeper small{font-size:14px}
+dialog select{min-height:48px;border:3px solid var(--ink);border-radius:0;background:var(--paper);color:inherit;font:inherit;padding:0 8px;width:100%}
+dialog input[type=range]{accent-color:var(--laser);border:0;padding:0;min-height:44px}
+label.check{display:flex;align-items:center;justify-content:space-between;min-height:44px}dialog .check input{width:26px;min-height:26px;accent-color:var(--laser)}
+dialog label{display:grid;gap:6px}
+dialog input{width:100%;min-height:52px;font-size:20px;padding:0 12px;border:3px solid var(--ink);border-radius:0;background:var(--paper)}
+#error{margin:0;color:var(--laser)}#error:empty{display:none}
+.plain{min-height:44px}
+/* The camera is shown on the pet's own screen, under the same glass. */
+#cam{display:none;grid-area:1/1/5/2;position:relative;margin-bottom:12px;border-radius:14px;overflow:hidden}
+#lens,#view{position:absolute;inset:0;width:100%;height:100%}
+#type{position:absolute;inset:auto 16px 16px;border-radius:22px;background:var(--shade1);z-index:1}
+.scanning #cam{display:block}.scanning #bars{display:none}
+@media(max-height:430px){main{grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-columns:1fr 1fr;column-gap:24px;max-width:900px}main>:is(header,#sub){grid-column:1}#pet,#glass{grid-area:1/1/5/2;margin-bottom:0}#cam{grid-area:1/2/4/3;margin-bottom:14px}main>#bars{grid-area:1/2/4/3;grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));align-content:center;gap:14px 6px}main>#scan{grid-area:4/2/5/3}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="name"></h1>
+    <button class="tool" id="openstats" aria-label="Status"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 27C6 20 3 15 3 11a6.500 6.500 0 0 1 13-1 6.500 6.500 0 0 1 13 1c0 4-3 9-13 16z"/></svg></button>
+    <button class="tool" id="openden"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 27V17a13 13 0 0 1 26 0v10z"/><path d="M12 14h8l-8 8h8"/></svg><span id="count"></span></button>
+    <button class="tool" id="opensettings" aria-label="Settings"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 9h14M26 9h2M4 23h3M15 23h13"/><circle cx="22" cy="9" r="4"/><circle cx="11" cy="23" r="4"/></svg></button></header>
+  <div id="sub"><p id="status" role="status"></p></div>
+  <button id="pet"><canvas id="print"></canvas><canvas id="shadow"></canvas><canvas id="scene"></canvas></button>
+  <div id="glass"></div>
+  <div id="bars"></div>
+  <div id="cam"><div id="lens"><canvas id="view" role="img" aria-label="Camera view. Point it at a barcode."></canvas></div><button class="plain" id="type">Type the number</button></div>
+  <button class="scan" id="scan">Scan</button>
+</main>
+<dialog id="typing" aria-labelledby="typelabel">
+  <form id="form">
+    <label for="code" id="typelabel">Type the number under the bars<input id="code" inputmode="numeric" autocomplete="off"></label>
+    <p id="error" role="alert"></p>
+    <button class="scan">Get egg</button>
+    <button type="button" class="plain" id="cancel">Cancel</button>
+  </form>
+</dialog>
+
+<dialog id="stats" aria-labelledby="statname"><div class="page">
+  <h2 id="statname"></h2><canvas class="hero" id="portrait"></canvas><dl id="facts"></dl><details><summary>More about it</summary><dl id="more"></dl></details>
+  <button class="scan close">Close</button>
+</div></dialog>
+<dialog id="den" aria-labelledby="dentitle"><div class="page">
+  <h2 id="dentitle">Hibernating</h2><p id="dentext" style="margin:0"></p><div id="rest"></div>
+  <button class="scan close">Close</button>
+</div></dialog>
+<dialog id="settings" aria-labelledby="settitle"><div class="page">
+  <h2 id="settitle">Settings</h2>
+  <label for="volume">Sound volume<input type="range" id="volume" min="0" max="100" step="10"></label>
+  <label class="check" for="buzz">Vibration<input type="checkbox" id="buzz"></label>
+  <label for="screen">Screen<select id="screen"><option value="auto">Dims in the evening</option><option value="day">Always light</option><option value="evening">Always dim</option></select></label>
+  <button class="scan close">Close</button>
+</div></dialog>
+
+<script src="creature.js"></script>
+<script src="pet.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  let W = 90, H = 84, unit = 4; // scene size in pet pixels, and how big one is on screen
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const scene = $('scene'), g = scene.getContext('2d'), shadow = $('shadow'), sg = shadow.getContext('2d');
+
+  // ---- Saved pets. One is active; the rest hibernate, and time stops for them.
+  let state;
+  try { state = JSON.parse(localStorage.getItem('hatchcode')); } catch {}
+  state ||= { on: 0, pets: [] };
+  for (const p of state.pets) { p.joy ??= 0.7; p.treats ??= 0; p.dirty ??= 0; p.ill ??= ''; p.doses ??= 0; } // pets from before illness existed
+  state.settings = { volume: 60, buzz: true, screen: 'auto', ...state.settings };
+  const save = () => { try { localStorage.setItem('hatchcode', JSON.stringify(state)); } catch {} };
+  const pet = () => state.pets[state.on];
+
+  // ---- Sound and touch
+  const sounds = {};
+  let audio;
+  function loadSounds() {
+    audio = new AudioContext({ latencyHint: 'interactive' });
+    for (const name of ['tap', 'scan', 'no', 'wake', 'knock', 'love', 'call', 'egg', 'grow', 'bite1', 'bite2', 'bite3', 'bite4', 'gulp', 'strain', 'plop', 'flush', 'sleep', 'snore']) {
+      fetch(`sounds/${name}.wav`).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b)).then(s => { sounds[name] = s; }).catch(() => {}); // silent is fine
+    }
+  }
+  loadSounds();
+  function play(name, delay = 0, speed = 1) {
+    if (!sounds[name] || !state.settings.volume || document.hidden) return;
+    audio.resume();
+    const source = audio.createBufferSource(), gain = audio.createGain();
+    source.buffer = sounds[name];
+    source.playbackRate.value = speed;
+    gain.gain.value = (state.settings.volume / 100) ** 2; // squared, so the slider sounds even
+    source.connect(gain).connect(audio.destination);
+    source.start(audio.currentTime + delay);
+  }
+  const buzz = ms => {
+    if (!state.settings.buzz) return;
+    if (window.Android?.buzz) Android.buzz(ms); else navigator.vibrate?.(ms);
+  };
+  // Acts when the finger lands, not when it lifts. Keyboards and screen readers still arrive as clicks.
+  function press(el, act) {
+    el.addEventListener('pointerdown', e => { if (e.button === 0) act(e); });
+    el.addEventListener('click', e => { if (e.detail === 0) act(e); }); // detail is 0 when no finger or mouse made the click
+  }
+
+  // paper, two shades for the scenery, ink, accent, text on the accent
+  const THEMES = {
+    day: ['#c9d1b4', '#b7c1a0', '#9fab88', '#1f2a1c', '#a81c2b', '#ffffff'],
+    evening: ['#9ba68a', '#8c977b', '#768166', '#141b11', '#7d1020', '#ffffff'],
+    asleep: ['#12180f', '#1b2317', '#29341f', '#cfd8b8', '#ff8791', '#12180f'],
+  };
+  let theme;
+  function look() {
+    const hour = new Date().getHours(), chosen = state.settings.screen;
+    const next = pet()?.asleep ? 'asleep' : chosen !== 'auto' ? chosen : hour >= 20 || hour < 6 ? 'evening' : 'day';
+    if (next === theme) return;
+    theme = next;
+    const root = document.documentElement, dark = theme === 'asleep';
+    ['--paper', '--shade1', '--shade2', '--ink', '--laser', '--onlaser'].forEach((name, i) => root.style.setProperty(name, THEMES[theme][i]));
+    root.style.colorScheme = dark ? 'dark' : 'light';
+    root.classList.toggle('night', dark);
+    window.Android?.look(THEMES[theme][0]);
+    printCard();
+  }
+
+  let genes, cache = {}, action = null, note = '', noteUntil = 0, camera = null;
+  const say = text => { note = text; noteUntil = Date.now() + 2500; refresh(); };
+
+  // ---- Little pixel props
+  const COLOURS = { R: '#d9364a', W: '#fff', G: '#5d9e45', B: '#6b4226', D: '#4a2c1a', L: '#8b5a35', K: '#1f2a1c', P: '#f1f3e2', C: '#f0a3b5', Y: '#e9c06a' };
+  const APPLE = ['....BG...', '....BGG..', '.RRRBRRR.', 'RWWRRRRRR', 'RWRRRRRRR', 'RRRRRRRRR', 'RRRRRRRRR', '.RRRRRRR.', '..RR.RR..'];
+  // Small versions of the button icons, for the thought bubble.
+  const CUTLERY = ['K.K.K..KK', 'K.K.K..KK', 'K.K.K..KK', 'KKKKK..KK', '..K....KK', '..K....K.', '..K....K.', '..K....K.', '..K....K.'];
+  const LOO = ['KKK......', 'K.K......', 'K.K......', 'K.KKKKKKK', 'K.K.....K', 'KKK....K.', '..K...KK.', '...KKKK..', '..KKKKKK.'];
+  const POOP = ['....L....', '...LB....', '..LBBB...', '..BBBD...', '.LBBBBB..', '.BBBBBD..', 'LBBBBBBB.', 'BBBBBBBDD', '.DDDDDDD.'];
+  const HEART = ['.RR.RR.', 'RWRRRRR', 'RRRRRRR', '.RRRRR.', '..RRR..', '...R...'];
+  const MOON = ['...KKK...', '..KKK....', '.KKK.....', '.KKK.....', '.KKK.....', '.KKKK...K', '..KKKKKK.', '...KKKK..'];
+  const CAKE = ['....R....', '...CCC...', '..CWCCC..', '.CCCCCCC.', 'CCCWCCCCC', '.YBYBYBY.', '.YBYBYBY.', '..YBYBY..', '..YBYBY..'];
+  const PILL = ['..RRR....', '.RWRRR...', 'RWRRRRW..', 'RRRRRWWW.', '.RRRWWWWW', '..RWWWWWW', '...WWWWWW', '....WWWW.'];
+  const BALL = ['..KKKKK..', '.K..K..K.', 'K...K...K', 'K...K...K', 'KKKKKKKKK', 'K...K...K', 'K...K...K', '.K..K..K.', '..KKKKK..'];
+  const SKULL = ['.KKKKKKK.', 'KKKKKKKKK', 'K..KKK..K', 'K..KKK..K', 'KKKK.KKKK', '.KKKKKKK.', '..K.K.K..', '..KKKKK..'];
+  const ZED = ['ZZZZ', '..Z.', '.Z..', 'ZZZZ'];
+  const stamp = (art, x, y, keep = () => true, to = g) => art.forEach((row, j) => [...row].forEach((c, i) => {
+    if (c === '.' || !keep(i, j)) return;
+    to.fillStyle = COLOURS[c] || THEMES[theme][3];
+    to.fillRect(Math.round(x) + i, Math.round(y) + j, 1, 1);
+  }));
+
+  function sprite(who, stage, frame = 0, eyes = who.eyes) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = SIZE;
+    canvas.getContext('2d').putImageData(new ImageData(draw({ ...who, eyes }, stage, frame).data, SIZE), 0, 0);
+    return canvas;
+  }
+  const cached = (stage, frame, eyes) => cache[`${stage}${frame}${eyes}`] ||= sprite(genes, stage, frame, eyes);
+
+  // ---- Drawing. Every action is a function of how long ago it started.
+  const LENGTH = { feed: 2500, dose: 1500, toilet: 2700, grow: 2400, love: 900, wobble: 300 };
+  const start = (name, extra) => { action = { name, at: Date.now(), ...extra }; render(); };
+  let x = 0, target = 0;
+  let tones = []; // the card's colours from dark to light; the camera is drawn with these
+
+  // ---- The game: slide along the bottom, catch apples, dodge poo.
+  const ROUND = 20000, REACH = { Baby: 24, Kid: 32, Teen: 44, Adult: 50 }; // how tall each stage is
+  let game = null;
+  function startGame() {
+    const now = Date.now();
+    action = null;
+    game = { at: now, last: now, next: now + 500, score: 0, drops: [], x: W / 2, to: W / 2 };
+    document.body.classList.add('playing');
+    $('scan').textContent = 'Stop';
+    say('Slide to catch apples. Dodge the poo!');
+  }
+  function playOn(now) {
+    const part = (now - game.at) / ROUND, dt = Math.min(0.1, (now - game.last) / 1000);
+    if (part >= 1) return endGame();
+    game.last = now;
+    game.x += Math.max(-170 * dt, Math.min(170 * dt, game.to - game.x));
+    if (now > game.next && part < 0.9) {
+      game.drops.push({ x: 4 + Math.random() * (W - 17), y: 14, bad: Math.random() < 0.3 });
+      game.next = now + 800 - 350 * part;
+    }
+    game.drops = game.drops.filter(d => {
+      d.y += (H / 2.3) * (1 + part * 0.6) * dt;
+      if (d.y > H - 13) return false;
+      if (d.y + 9 < H - 4 - REACH[pet().shown] || Math.abs(d.x + 4.5 - game.x) > 15) return true;
+      game.score = Math.max(0, game.score + (d.bad ? -1 : 1));
+      game.hit = { bad: d.bad, at: now };
+      play(d.bad ? 'no' : 'love', 0, d.bad ? 1 : 1 + part * 0.4); buzz(d.bad ? 60 : 12);
+      noteUntil = 0; refresh();
+      return false;
+    });
+  }
+  function endGame() {
+    if (!game) return;
+    const { score } = game, p = pet(), record = score > (p.best || 0);
+    game = null; x = target = 0;
+    document.body.classList.remove('playing');
+    $('scan').textContent = 'Scan';
+    if (score) {
+      p.joy = Math.min(1, p.joy + score * 0.05);
+      p.energy = Math.max(0, p.energy - 0.08);
+      p.games = (p.games || 0) + 1;
+      p.best = Math.max(score, p.best || 0);
+      play('egg'); start('love');
+    }
+    say(record ? `Caught ${score}, a new best!` : `Caught ${score}. Best is ${p.best || 0}`);
+    save();
+  }
+  const steer = e => { if (game) game.to = (e.clientX - $('scene').getBoundingClientRect().left) / unit; };
+  $('pet').addEventListener('pointermove', steer);
+  document.addEventListener('keydown', e => {
+    if (game && /^Arrow(Left|Right)$/.test(e.key)) game.to = Math.max(10, Math.min(W - 10, game.to + (e.key === 'ArrowLeft' ? -14 : 14)));
+  });
+
+  // The printed card: two-colour marbling, different for every barcode. Drawn once, not every frame.
+  function printCard() {
+    const card = $('print'), box = card.getBoundingClientRect();
+    if (!theme || !box.width) return;
+    const { palette, seed } = genes || { palette: 9, seed: 0.3 };
+    const w = card.width = Math.round(box.width), h = card.height = Math.round(box.height);
+    const c = card.getContext('2d'), img = c.createImageData(w, h);
+    const hex = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
+    const paper = hex(THEMES[theme][0]), tint = (s, much) => hex(s).map((v, i) => paper[i] + (v - paper[i]) * much);
+    // Borrow colours from another palette, so the pet stands out from its own card.
+    const [, main, second] = PALETTES[(palette + 5) % PALETTES.length], dark = theme === 'asleep';
+    const a = tint(second, dark ? 0.1 : 0.5), b = tint(main, dark ? 0.26 : theme === 'evening' ? 0.36 : 0.5), s = seed * 60;
+    const ink = hex(THEMES[theme][3]), mix = (p, q, k) => p.map((v, i) => v + (q[i] - v) * k), bright = ([r, g, b]) => r * 3 + g * 6 + b;
+    tones = [ink, mix(b, ink, 0.5), a, b, mix(a, dark ? [0, 0, 0] : [255, 255, 255], 0.45)].sort((p, q) => bright(p) - bright(q));
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let u = x / 95, v = y / 95;
+      u += 0.7 * Math.sin(v * 1.7 + s) + 0.35 * Math.sin(u * 2.3 - v + s * 2);
+      v += 0.7 * Math.sin(u * 1.4 + s * 3) + 0.3 * Math.sin(v * 2.6 + u + s);
+      const band = Math.sin((u + v * 0.6) * 3.6), k = Math.min(1, Math.max(0, band * 9 + 0.5)), i = (y * w + x) * 4;
+      for (let n = 0; n < 3; n++) img.data[i + n] = a[n] + (b[n] - a[n]) * k;
+      img.data[i + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+  }
+
+  const ghost = sprite({ palette: 9, seed: 0.3, marking: 2 }, 'Egg');
+  function render() {
+    drawScene();
+    // Everything lit on the LCD throws the same soft shadow on the card behind it.
+    sg.globalCompositeOperation = 'copy';
+    sg.drawImage(scene, 0, 0);
+    sg.globalCompositeOperation = 'source-in';
+    sg.fillRect(0, 0, W, H);
+  }
+
+  function drawScene() {
+    const now = Date.now(), p = pet();
+    if (!theme) return;
+    g.clearRect(0, 0, W, H);
+    if (!p) { // a ghost of the egg to come
+      g.globalAlpha = calm ? 0.4 : 0.3 + 0.15 * Math.round(Math.sin(now / 500) + 1);
+      g.drawImage(ghost, Math.floor(W / 2) - SIZE / 2, H - SIZE - 4);
+      g.globalAlpha = 1;
+      return;
+    }
+    if (action && now - action.at > LENGTH[action.name]) { action = null; refresh(); }
+    if (game) playOn(now);
+    const t = action ? now - action.at : 0, doing = action?.name;
+    let stage = p.shown, frame = calm ? 0 : Math.floor(now / 550) % 2, eyes = genes.eyes, dx = 0, dy = 0;
+    const egg = stage === 'Egg';
+
+    if (p.asleep) { frame = calm ? 0 : Math.floor(now / 1100) % 2; eyes = 6; }
+    else if (game) {
+      x = Math.round(game.x - Math.floor(W / 2));
+      const fresh = game.hit && now - game.hit.at < 300;
+      if (fresh && !game.hit.bad) eyes = 3;
+      if (fresh && game.hit.bad) dx = Math.floor(now / 60) % 2 * 2 - 1;
+      frame = Math.floor(now / 170) % 2;
+    } else if (p.ill && !doing) { frame = calm ? 0 : Math.floor(now / 1100) % 2; eyes = 2; }
+    else if (!doing && !egg && !calm) { // potter about
+      if (x === target && Math.random() < 0.02) target = Math.round(Math.random() * 16 - 8);
+      if (x !== target && Math.floor(now / 110) % 2) { x += Math.sign(target - x); dy = x % 2 ? -1 : 0; }
+    }
+    if (doing === 'feed') { eyes = 3; if (!calm) frame = Math.floor(t / 170) % 2; }
+    if (doing === 'love') { eyes = 3; if (!calm) dy = -Math.round(Math.abs(Math.sin((t + 130) / 160)) * 5); }
+    if (doing === 'toilet' && t < 450 && !calm) dx = Math.floor(t / 60) % 2;
+    if (doing === 'wobble' && !calm) { dx = [-3, 2, -2, 1][Math.floor(t / 75) % 4]; dy = t < 75 ? 1 : 0; }
+    if (doing === 'grow' && (calm ? t < 1200 : Math.floor(t / 300) % 2 === 0) && t < 2100) stage = action.from;
+    if (egg) { if (doing !== 'grow') x = 0; frame = 0; }
+
+    const cx = Math.floor(W / 2) + x + dx;
+    g.drawImage(cached(stage, frame, eyes), cx - SIZE / 2, H - SIZE - 4 + dy);
+
+    if (egg && doing !== 'grow') { // cracks spread from the middle as it warms up
+      g.fillStyle = COLOURS.K;
+      for (let i = 0; i < Math.min(19, Math.floor((p.age / AGES[1]) * 20)); i++) {
+        const k = i % 2 ? (i + 1) / 2 : -i / 2;
+        g.fillRect(cx + k, H - 23 + dy + [0, -1, -2, -1][((k % 4) + 4) % 4], 1, 2);
+      }
+    }
+
+    const wave = doing === 'toilet' && !calm ? (t - 650) / 1900 * (W + 40) - 30 : -99;
+    if (doing === 'toilet' ? action.mess || t > 450 : p.toilet === 0 && !egg && !game) {
+      const px = Math.max(cx + 25, wave + 16);
+      if (!(calm && t > 1600)) stamp(POOP, px, H - 15);
+    }
+    if (wave > -30) for (let i = 0; i < 20; i++) {
+      const top = H - 56 + Math.round(Math.abs(i - 12) * 1.6 + Math.sin(i + t / 90) * 2);
+      g.fillStyle = i > 15 ? '#d8f3ff' : i % 5 === 0 ? '#8fd6f5' : '#48aee0';
+      g.fillRect(Math.round(wave) + i, top, 1, H - 6 - top);
+      g.fillStyle = '#d8f3ff';
+      g.fillRect(Math.round(wave) + i, top, 1, 2);
+    }
+    if (doing === 'feed') {
+      const bites = Math.floor((t + 400) / 480);
+      if (bites < 4) stamp(action.art, cx - 38, H - 15, (i, j) => i < 9 - bites * 2.4 + (j % 3 === 1 ? 1 : 0));
+    }
+    if (doing === 'dose' && t < 700) stamp(PILL, cx - 34 + (calm ? 0 : t / 32), H - 28 - (calm ? 0 : Math.sin(t / 223) * 9));
+    if (game) for (const d of game.drops) stamp(d.bad ? POOP : APPLE, d.x, d.y);
+    if (doing === 'love' || (doing === 'feed' && t > 1520)) stamp(HEART, cx + 17, H - 62 - (calm ? 0 : t / 250));
+    // Like Tamagotchi's attention light: a thought bubble with the icon of the button to press.
+    const wants = !doing && !game && lows(p)[0];
+    if (wants) {
+      const bx = Math.min(W - 17, cx + 20), by = H - 80 + (calm ? 0 : Math.floor(now / 700) % 2);
+      g.fillStyle = COLOURS.K;
+      g.fillRect(bx + 1, by, 13, 15); g.fillRect(bx, by + 1, 15, 13);
+      g.fillRect(bx + 1, by + 16, 4, 4); g.fillRect(bx - 2, by + 21, 2, 2);
+      g.fillStyle = COLOURS.P;
+      g.fillRect(bx + 1, by + 1, 13, 13); g.fillRect(bx + 2, by + 17, 2, 2);
+      stamp(wants === 'medicine' ? SKULL : NEEDS[wants].art, bx + 3, by + 3);
+    }
+    if (p.asleep) for (const k of calm ? [0.4] : [0, 0.5]) {
+      const rise = calm ? k : (now / 2600 + k) % 1;
+      stamp(ZED, cx + 16 + rise * 12, H - 48 - rise * 26);
+    }
+  }
+
+  // ---- The controls: a row of icons that light up when needed. Words run from empty to full.
+  const INK = {
+    food: '<path d="M6 4v6a4 4 0 0 0 8 0V4M10 4v24"/><path class="solid" d="M21 28V4c4 2 5 7 5 12h-5"/>',
+    toilet: '<path d="M5 4h7v12H5zM4 16h23c0 5-3 8-7 9v3h-9v-4c-3-1-5-4-5-8"/><path class="solid" d="M12 13h13v3H12z"/>',
+    energy: '<path class="solid" d="M15 5a11 11 0 1 0 12 15A11 11 0 0 1 15 5z"/><path d="M21 5h6l-6 7h6"/>',
+    joy: '<circle cx="16" cy="16" r="12"/><path d="M16 4c-6 7-6 17 0 24M5 11c7 4 15 4 22 0M5 21c7-4 15-4 22 0"/>',
+    medicine: '<path class="solid" d="M10 4h12v4H10z"/><path d="M12 8v3l-4 4v13h16V15l-4-4V8M16 16v8M12 20h8"/>',
+    meal: '<path d="M16 10c-3-3-11-2-11 6 0 6 4 12 8 12 2 0 2-1 3-1s1 1 3 1c4 0 8-6 8-12 0-8-8-9-11-6zM16 10c0-3 1-5 3-6"/>',
+    treat: '<path d="M8 17l3 11h10l3-11M14 18l1 9M19 18l-1 9"/><path d="M7 17c-4-1-3-6 1-6 0-4 4-6 8-6s8 2 8 6c4 0 5 5 1 6z"/>',
+    back: '<path d="M27 16H6M14 7l-9 9 9 9"/>',
+    wake: '<circle class="solid" cx="16" cy="16" r="5"/><path d="M16 3v3M16 26v3M3 16h3M26 16h3M7 7l2 2M23 23l2 2M7 25l2-2M23 9l2-2"/>',
+  };
+  const NEEDS = {
+    food: { does: 'Feed', art: CUTLERY, low: 'Hungry', words: ['Starving', 'Hungry', 'Peckish', 'Full'] },
+    toilet: { does: 'Toilet', art: LOO, low: 'Needs the toilet', words: ['Bursting', 'Needs to', 'Soon', 'Fine'] },
+    joy: { does: 'Play', art: BALL, low: 'Bored', words: ['Miserable', 'Bored', 'Okay', 'Happy'] },
+    energy: { does: 'Sleep', art: MOON, low: 'Tired', words: ['Worn out', 'Tired', 'Okay', 'Rested'] },
+  };
+
+  const wordFor = (p, need) => NEEDS[need].words[p[need] < 0.08 ? 0 : p[need] < 0.35 ? 1 : p[need] < 0.7 ? 2 : 3];
+
+  // What needs doing now, most urgent first. Illness beats everything.
+  const lows = p => (p.shown === 'Egg' || p.asleep ? [] : [...(p.ill ? ['medicine'] : []), ...Object.keys(NEEDS).filter(n => p[n] < 0.35).sort((a, b) => p[a] - p[b])]);
+
+  function buildBars(names = ['food', 'joy', 'toilet', 'medicine', 'energy']) {
+    $('bars').innerHTML = names.map(name => `<button data-need="${name}" aria-label="${{ meal: 'Meal', treat: 'Treat', back: 'Back' }[name] || ''}"><span class="tile"><svg viewBox="0 0 32 32" aria-hidden="true">${INK[name]}</svg></span></button>`).join('');
+    refresh();
+  }
+
+  function refresh() {
+    const p = pet();
+    document.body.classList.toggle('empty', !p);
+    look();
+    if (!p) {
+      $('name').textContent = 'Hatchcode';
+      $('status').textContent = Date.now() < noteUntil ? note : camera ? 'Point at a barcode' : 'Scan any barcode to find your first egg';
+      $('pet').ariaLabel = 'No pet yet';
+      return;
+    }
+    const egg = p.shown === 'Egg';
+    $('name').textContent = egg ? 'Mystery egg' : called(p);
+    $('pet').ariaLabel = egg ? 'Tap the egg to warm it' : 'Stroke your pet';
+    const low = lows(p);
+    $('status').textContent = Date.now() < noteUntil ? note : game ? `Caught ${game.score}, ${Math.ceil((ROUND - Date.now() + game.at) / 1000)}s left` : camera ? 'Point at a barcode' : egg ? 'Tap to warm it up' : p.asleep ? 'Asleep' : low.length ? (low[0] === 'medicine' ? `${p.ill}! Needs medicine` : NEEDS[low[0]].low) : `${p.shown} ${stars(genes)}`;
+    for (const b of $('bars').children) {
+      const need = b.dataset.need;
+      if (!NEEDS[need] && need !== 'medicine') continue; // the meal menu
+      const waking = need === 'energy' && p.asleep, icon = waking ? 'wake' : need;
+      if (b.dataset.icon !== icon) { b.dataset.icon = icon; b.querySelector('svg').innerHTML = INK[icon]; }
+      b.ariaLabel = need === 'medicine' ? `Medicine. ${p.ill || 'Not needed'}` : `${waking ? 'Wake' : NEEDS[need].does}${egg ? '' : `. ${wordFor(p, need)}`}`;
+      b.className = low.includes(need) ? 'low' : '';
+      b.ariaDisabled = egg || (p.asleep && need !== 'energy') || (need === 'medicine' && !p.ill);
+    }
+  }
+
+  const called = p => (p.shown === 'Egg' ? 'Mystery egg' : nameFor(p.code));
+  const stars = who => '★'.repeat(rarityOf(who) + 1);
+  function countDen() {
+    const resting = Math.max(0, state.pets.length - 1);
+    $('count').textContent = resting || '';
+    $('openden').ariaLabel = `Hibernating pets, ${resting}`;
+  }
+
+  function fillDen() {
+    const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+    $('dentext').textContent = state.pets.length > 1 ? 'Everything is paused in here: food, toilet, sleep, joy, illness and growth. Waking one puts your active pet on pause instead.' : 'Empty for now. New eggs wait here, fully paused, while you look after your active pet.';
+    $('rest').replaceChildren(...state.pets.filter(p => p !== pet()).map(p => {
+      const row = document.createElement('div'), buttons = document.createElement('div');
+      const wake = make('button', p.shown === 'Egg' ? 'Hatch' : 'Wake'), release = make('button', 'Release');
+      row.className = 'sleeper';
+      wake.addEventListener('click', () => { p.asleep = false; $('den').close(); show(state.pets.indexOf(p)); play('wake'); });
+      release.addEventListener('click', () => {
+        if (release.textContent === 'Release') { release.textContent = 'Gone for good?'; return; }
+        const active = pet();
+        state.pets.splice(state.pets.indexOf(p), 1);
+        state.on = state.pets.indexOf(active);
+        save(); countDen(); fillDen(); play('plop');
+      });
+      const who = genesFor(p.code);
+      row.append(sprite(who, p.shown, 0, 6), make('b', called(p) + (p.shown === 'Egg' ? '' : ` ${stars(who)}`)), make('small', p.shown === 'Egg' ? 'Paused' : `${p.shown}, paused at ${span(p.age)} old`), buttons);
+      buttons.append(wake, release);
+      return row;
+    }));
+  }
+  // Every plain button ticks under the finger. The pet and its meters have sounds of their own.
+  document.addEventListener('pointerdown', e => {
+    if (e.target.closest('button') && !e.target.closest('#pet, #bars')) { play('tap'); buzz(12); }
+  });
+  $('openden').addEventListener('click', () => { fillDen(); $('den').showModal(); });
+
+  function show(i) {
+    if (pet()) advance(pet(), Date.now());
+    if (i !== state.on) { state.on = i; pet().last = Date.now(); } // hibernation doesn't count
+    genes = genesFor(pet().code);
+    cache = {}; action = null; x = target = 0; noteUntil = 0;
+    look(); printCard(); buildBars(); countDen(); refresh(); save();
+  }
+
+  let snores = 0;
+  function act(need) {
+    const p = pet(), refuse = why => { play('no'); buzz(12); say(why); }, count = what => { p[what] = (p[what] || 0) + 1; };
+    if (p.shown === 'Egg') return refuse('It has to hatch first');
+    if (p.asleep && need !== 'energy') return refuse('Shh, sleeping');
+    if (need === 'back') { play('tap'); buzz(12); return buildBars(); }
+    if (action && action.name !== 'love') { play('tap'); buzz(12); return; } // busy, but the tap still registers
+    if (need === 'food') { play('tap'); buzz(12); buildBars(['meal', 'treat', 'back']); return say('A meal or a treat?'); }
+    if (need === 'meal' && p.food > 0.95) return refuse('Too full for a meal');
+    if (need === 'treat' && p.ill) return refuse('Too poorly for treats');
+    if (need === 'medicine' && !p.ill) return refuse("It isn't ill");
+    if (need === 'joy' && p.ill) return refuse('Too poorly to play');
+    if (need === 'joy' && p.energy < 0.08) return refuse('Too tired to play');
+    if (need === 'toilet' && p.toilet > 0.95) return refuse("Doesn't need to go");
+    if (need === 'energy' && p.energy > 0.95 && !p.asleep) return refuse('Wide awake');
+    buzz(25);
+    if (need === 'energy') {
+      p.asleep = !p.asleep;
+      action = null;
+      play(p.asleep ? 'sleep' : 'wake');
+      if (p.asleep) { count('naps'); snores = 4; }
+    } else if (need === 'joy') {
+      play('wake'); startGame();
+    } else if (need === 'medicine') {
+      play('gulp', 0.55); start('dose'); count('doses taken');
+      medicate(p);
+      say(p.ill ? 'One more dose to go' : 'All better!');
+      if (!p.ill) play('grow', 0.9);
+    } else if (need === 'meal' || need === 'treat') {
+      const treat = need === 'treat';
+      start('feed', { art: treat ? CAKE : APPLE }); count(treat ? 'treats eaten' : 'meals');
+      eat(p, treat);
+      buildBars();
+      if (p.ill && treat) say('Too many treats!'); else if (p.treats > TREATS - 1.5) say('One more treat could upset its tummy'); else noteUntil = 0;
+      for (let i = 0; i < 4; i++) { play(`bite${i + 1}`, i * 0.48); if (i) setTimeout(() => buzz(12), i * 480); }
+      play('love', 1.9);
+    } else {
+      play('strain');
+      if (p.toilet) play('plop', 0.42);
+      play('flush', 0.65);
+      setTimeout(() => buzz(60), 650);
+      start('toilet', { mess: p.toilet === 0 }); count('washes');
+      p.toilet = 1; p.dirty = 0;
+    }
+    refresh(); save();
+  }
+  press($('bars'), e => { const b = e.target.closest('button'); if (b) act(b.dataset.need); });
+  press($('pet'), e => {
+    const p = pet();
+    if (game) { if (e.type === 'pointerdown') steer(e); return; }
+    if (!p) { play('tap'); buzz(12); return; }
+    if (p.asleep) { play('snore'); buzz(12); return say('Shh, sleeping'); }
+    if (action && !['love', 'wobble'].includes(action.name)) { play('tap'); buzz(12); return; }
+    if (p.shown === 'Egg') {
+      p.age += 5 / 3600;
+      play('knock', 0, 0.8 + (p.age / AGES[1]) * 0.7); // rises in pitch as it gets closer
+      buzz(25); start('wobble');
+      if (stageOf(p) !== p.shown) { action = null; live(); }
+    } else {
+      play('love', 0, 0.95 + Math.random() * 0.15);
+      buzz(12); start('love');
+      p.strokes = (p.strokes || 0) + 1;
+      if (p.joy < 0.5) p.joy += 0.02; // a stroke cheers it up a little; games do the rest
+    }
+  });
+
+  // ---- Scanning
+  function scanned(text) {
+    const code = normalise(text), today = new Date().toDateString();
+    if (!code) return "That isn't a product barcode. Check all 8, 12 or 13 digits.";
+    if (state.pets.some(p => p.code === code && p.scanned === today)) return 'Already got an egg from this one today';
+    const moods = Object.keys(MOODS);
+    state.pets.push(newPet(code, Date.now(), moods[Math.floor(Math.random() * moods.length)]));
+    if (state.pets.length === 1) show(0); else { countDen(); save(); }
+    say(state.pets.length === 1 ? 'You found an egg!' : 'New egg! Gone to hibernate');
+    play('egg', 0.25);
+    return '';
+  }
+  const typeIt = (why = '') => { stopCamera(); $('error').textContent = why; if (!$('typing').open) $('typing').showModal(); };
+
+  // Reads one frame. In the app Android does it and answers through window.decoded.
+  const reader = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] }) : null;
+  const read = canvas => window.Android
+    ? new Promise(done => { window.decoded = done; Android.decode(canvas.toDataURL('image/jpeg', 0.8)); })
+    : reader.detect(canvas).then(found => found[0]?.rawValue || '');
+
+  async function startCamera() {
+    if (!window.Android && !reader) return typeIt();
+    const mine = camera = { video: document.createElement('video') };
+    document.body.classList.add('scanning');
+    $('scan').textContent = 'Cancel';
+    refresh();
+    try {
+      mine.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    } catch { if (camera === mine) typeIt("The camera isn't available, so type the number instead."); return; }
+    if (camera !== mine) return mine.stream.getTracks().forEach(track => track.stop()); // cancelled while asking
+    Object.assign(mine.video, { srcObject: mine.stream, muted: true, playsInline: true });
+    await mine.video.play().catch(() => {});
+
+    const view = $('view'), v = view.getContext('2d', { willReadFrequently: true }), small = document.createElement('canvas'), shot = document.createElement('canvas');
+    let reading = false;
+    mine.timer = setInterval(async () => {
+      const { videoWidth: vw, videoHeight: vh } = mine.video, box = $('lens').getBoundingClientRect();
+      if (!vw || !box.width) return;
+      const zoom = Math.max(box.width / vw, box.height / vh), sw = box.width / zoom, sh = box.height / zoom;
+      const crop = [mine.video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0];
+
+      // One camera pixel is the size of one pet pixel.
+      const w = Math.round(box.width / unit), h = Math.round(box.height / unit), s = small.getContext('2d', { willReadFrequently: true });
+      if (view.width !== w || view.height !== h) { view.width = small.width = w; view.height = small.height = h; }
+      s.imageSmoothingQuality = 'high';
+      s.globalAlpha = 0.6; // blending with the last frame stops the colours flickering
+      s.drawImage(...crop, w, h);
+      const img = s.getImageData(0, 0, w, h), d = img.data, light = i => (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10;
+      let low = 255, high = 0;
+      for (let i = 0; i < d.length; i += 4) { const l = light(i); if (l < low) low = l; if (l > high) high = l; }
+      const title = Math.round(76 / unit) * w * 4; // behind the name, leave out the tones closest to the text colour
+      for (let i = 0; i < d.length; i += 4) {
+        const k = Math.min(4, Math.floor((light(i) - low) / Math.max(40, high - low) * 5));
+        const c = tones[i >= title ? k : theme === 'asleep' ? Math.min(2, k) : Math.max(2, k)];
+        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+      }
+      v.putImageData(img, 0, 0);
+
+      // Pixel brackets to line the barcode up in, and the laser.
+      const now = Date.now(), bw = Math.round(w * 0.8), bh = Math.round(Math.min(h * 0.4, bw * 0.6)), bx = Math.floor((w - bw) / 2), by = Math.floor((h - bh) * 0.4);
+      for (const [colour, grow] of [['#22162f', 1], ['#fff6d8', 0]]) {
+        v.fillStyle = colour;
+        for (const cx of [0, 1]) for (const cy of [0, 1]) {
+          v.fillRect((cx ? bx + bw - 9 : bx) - grow, (cy ? by + bh - 2 : by) - grow, 9 + grow * 2, 2 + grow * 2);
+          v.fillRect((cx ? bx + bw - 2 : bx) - grow, (cy ? by + bh - 9 : by) - grow, 2 + grow * 2, 9 + grow * 2);
+        }
+      }
+      v.fillStyle = '#e8635a';
+      v.fillRect(bx + 4, by + 4 + Math.round((calm ? 0.5 : 0.5 + Math.sin(now / 450) / 2) * (bh - 9)), bw - 8, 1);
+      const p = pet();
+      v.shadowColor = '#0005'; v.shadowOffsetX = v.shadowOffsetY = 1; // floats above the card, like everything on this screen
+      if (p) { // peeking over the button, so cut off behind it
+        const top = h - SIZE + { Egg: 8, Baby: 8, Kid: 12, Teen: 20, Adult: 20 }[p.shown] - Math.round(56 / unit), seen = Math.min(SIZE, h - Math.round(36 / unit) - top);
+        v.drawImage(cached(p.shown, calm ? 0 : Math.floor(now / 550) % 2, p.asleep ? 6 : genes.eyes), 0, 0, SIZE, seen, Math.floor(w / 2) - SIZE / 2, top, SIZE, seen);
+      }
+      v.shadowColor = 'transparent';
+
+      if (reading) return;
+      reading = true;
+      shot.width = Math.min(1080, Math.round(sw)); shot.height = Math.round(shot.width * sh / sw);
+      shot.getContext('2d').drawImage(...crop, shot.width, shot.height);
+      const text = await read(shot).catch(() => '');
+      reading = false;
+      if (camera !== mine || !normalise(text)) return;
+      buzz(60); play('scan');
+      stopCamera();
+      const problem = scanned(text);
+      if (problem) { say(problem); play('no', 0.25); }
+    }, 80);
+  }
+  function stopCamera() {
+    if (!camera) return;
+    clearInterval(camera.timer);
+    camera.stream?.getTracks().forEach(track => track.stop());
+    camera = null;
+    document.body.classList.remove('scanning');
+    $('scan').textContent = 'Scan';
+    refresh();
+  }
+  $('scan').addEventListener('click', () => { if (game) endGame(); else if (camera) stopCamera(); else startCamera(); });
+  $('type').addEventListener('click', () => typeIt());
+  $('form').addEventListener('submit', e => { e.preventDefault(); $('error').textContent = scanned($('code').value); if (!$('error').textContent) { $('code').value = ''; $('typing').close(); } else play('no'); });
+  $('cancel').addEventListener('click', () => $('typing').close());
+
+  // ---- Stats
+  const span = hours => hours < 1 ? `${Math.max(1, Math.round(hours * 60))} min` : hours < 48 ? `${Math.floor(hours)} h` : `${Math.floor(hours / 24)} days`;
+  function hearts(level) { // four, as on a Tamagotchi
+    const row = document.createElement('canvas'), full = Math.ceil(level * 4), to = row.getContext('2d');
+    row.width = 35; row.height = 6;
+    row.role = 'img'; row.ariaLabel = `${full} of 4 hearts`;
+    for (let i = 0; i < 4; i++) { to.globalAlpha = i < full ? 1 : 0.2; stamp(HEART, i * 9, 0, undefined, to); }
+    return row;
+  }
+  function openStats() {
+    const p = pet(), egg = p.shown === 'Egg', next = AGES.find(h => h > p.age), i = STAGES.indexOf(p.shown);
+    const facts = egg ? [['Inside', 'Something is moving']] : [
+      ...['food', 'joy', 'toilet', 'energy'].map(n => [{ food: 'Food', joy: 'Joy', toilet: 'Clean', energy: 'Energy' }[n], hearts(p[n])]),
+      ['Health', p.ill ? `${p.ill}, needs medicine` : p.dirty ? 'Clean up soon!' : 'Well'],
+      ['Rarity', `${RATINGS[rarityOf(genes)]} ${stars(genes)}`], ['Kind', genes.animal], ['Nature', p.mood],
+    ];
+    facts.push(['Stage', p.shown], ['Age', span(p.age)]);
+    if (next) facts.push([egg ? 'Hatches in' : `${STAGES[i + 1]} in`, p.ill ? 'Paused while ill' : span(next - p.age)]);
+    const more = [['Meals', p.meals || 0], ['Treats', p['treats eaten'] || 0], ['Games', p.games || 0], ['Best catch', p.best || 0], ['Washes', p.washes || 0], ['Naps', p.naps || 0], ['Strokes', p.strokes || 0]];
+    for (const slot of [...Object.keys(PARTS), 'palette']) {
+      const part = slot === 'palette' ? PALETTES[genes.palette][0] : PARTS[slot][genes[slot]];
+      more.push([slot === 'palette' ? 'Colour' : slot[0].toUpperCase() + slot.slice(1), `${part}, ${TIER_NAMES[TIERS[slot][genes[slot]]]}`]);
+    }
+    $('statname').textContent = $('name').textContent;
+    $('portrait').width = $('portrait').height = SIZE;
+    $('portrait').getContext('2d').drawImage(sprite(genes, p.shown), 0, 0);
+    const list = rows => rows.flatMap(([what, value]) => {
+      const dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = what; dd.append(value);
+      return [dt, dd];
+    });
+    $('facts').replaceChildren(...list(facts));
+    $('more').replaceChildren(...list(more));
+    $('stats').querySelector('details').hidden = egg;
+    $('stats').showModal();
+  }
+  $('openstats').addEventListener('click', openStats);
+
+  // ---- Settings
+  $('opensettings').addEventListener('click', () => {
+    const s = state.settings;
+    $('volume').value = s.volume; $('buzz').checked = s.buzz; $('screen').value = s.screen;
+    $('settings').showModal();
+  });
+  $('settings').addEventListener('change', () => {
+    state.settings = { volume: +$('volume').value, buzz: $('buzz').checked, screen: $('screen').value };
+    play('love'); buzz(15); look(); save();
+  });
+  for (const b of document.querySelectorAll('.close')) b.addEventListener('click', () => { b.closest('dialog').close(); });
+
+  // Android's back gesture: close whatever is open, or report that nothing was.
+  window.back = () => {
+    const open = document.querySelector('dialog[open]');
+    if (open) open.close(); else if (game) endGame(); else if (camera) stopCamera(); else return false;
+    return true;
+  };
+
+  // ---- Whole-number scaling keeps the pixels square; the scene then fills whatever space is left.
+  const fit = new ResizeObserver(() => {
+    const dpr = devicePixelRatio, box = $('pet').getBoundingClientRect();
+    if (!box.width || !box.height) return; // hidden behind the camera
+    const scale = Math.max(1, Math.floor(Math.min(box.width * dpr / 90, box.height * dpr / 84)));
+    shadow.width = scene.width = W = Math.ceil(box.width * dpr / scale);
+    shadow.height = scene.height = H = Math.ceil(box.height * dpr / scale);
+    for (const layer of [scene, shadow]) {
+      layer.style.width = `${W * scale / dpr}px`;
+      layer.style.height = `${H * scale / dpr}px`;
+    }
+    unit = scale / dpr;
+    $('glass').style.setProperty('--px', `${unit}px`);
+    printCard();
+    render();
+  });
+  fit.observe($('pet'));
+
+  function live() {
+    const p = pet();
+    if (!p) return refresh();
+    const before = lows(p).length;
+    advance(p, Date.now());
+    if (!game && lows(p).length > before) { play('call'); buzz(40); }
+    if (p.asleep && snores && Math.floor(Date.now() / 1000) % 3 === 0) { snores--; play('snore'); }
+    const stage = stageOf(p);
+    if (stage !== p.shown && !action && !game) { start('grow', { from: p.shown }); play('grow'); if (p.shown === 'Egg') say(`${RATINGS[rarityOf(genes)]}! ${stars(genes)}`); buzz(80); p.shown = stage; }
+    refresh(); save();
+  }
+
+  if (pet()) show(state.on);
+  live();
+  setInterval(() => { if (!document.hidden) live(); }, 1000);
+  let beat = 0;
+  setInterval(() => { if (!document.hidden && (action || game || ++beat % 3 === 0)) render(); }, 36); // smooth while something happens, lazy otherwise
+  document.addEventListener('visibilitychange', () => { live(); if (document.hidden) { stopCamera(); endGame(); } });
+}
+</script>
+</body>
+</html>

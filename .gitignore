@@ -1,0 +1,4 @@
+# Licensed sound effects: fine inside the app, not to be shared as files. See make_sounds.py.
+web/sounds/
+.claude/
+__pycache__/
